@@ -4,12 +4,18 @@
 
 AuraScope shows what your PC is doing: processes, performance, network connections, startup apps and services. It is written in Rust and Slint, comes as a single file of about 10 MB, and needs no installation or extra downloads.
 
-| | Processor use | Own memory |
-|---|---|---|
-| Waiting in the tray | about 0.02% | 8 MB |
-| Window open | about 0.12% | 16 MB |
+## Compared with Task Manager
 
-<sub>Measured on a Ryzen 7 5700X with one update per second. Memory in the tray is 16 MB once the window has been opened.</sub>
+| | AuraScope | Task Manager |
+|---|---|---|
+| Processor use | **0.09%** | 0.56% |
+| Memory | **16 MB** | 99 MB |
+| Window appears | **0.2 s** | 0.9 s |
+| List filled in | **0.8 s** | 1.3 s |
+
+<sub>Measured on one PC (Ryzen 7 5700X, Windows 11) with about 295 processes, both windows open and updating every second. Memory is what each program keeps for itself. Task Manager ran as administrator, as Windows starts it, and its start was timed once. Your results will vary.</sub>
+
+Hidden in the tray, AuraScope uses under 0.02% of the processor.
 
 ## Processes
 
