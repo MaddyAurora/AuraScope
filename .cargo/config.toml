@@ -1,0 +1,3 @@
+# Builds the Visual C++ runtime into the program, so that AuraScope.exe runs on a PC without it.
+[target.'cfg(all(windows, target_env = "msvc"))']
+rustflags = ["-C", "target-feature=+crt-static"]

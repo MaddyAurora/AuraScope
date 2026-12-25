@@ -2,7 +2,7 @@
   <img src="docs/banner.png" alt="AuraScope, a light, modern task manager for Windows 10 and 11">
 </p>
 
-AuraScope shows what your PC is doing: processes, performance, network connections, startup apps and services. It is written in Rust and Slint, comes as a single program of about 10 MB, and needs no installation.
+AuraScope shows what your PC is doing: processes, performance, network connections, startup apps and services. It is written in Rust and Slint, comes as a single file of about 10 MB, and needs no installation or extra downloads.
 
 | | Processor use | Own memory |
 |---|---|---|
