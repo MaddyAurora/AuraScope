@@ -1,0 +1,235 @@
+import { Plot } from "graph.slint";
+import { Look, T } from "look.slint";
+export { Look, T }
+export struct Row {
+    key: string,
+    head: bool,
+    name: string,
+    note: string,
+    letter: string,
+    icon: image,
+    has-icon: bool,
+    pid: string,
+    cpu: string,
+    mem: string,
+    gpu: string,
+    io: string,
+    net: string,
+    heat-cpu: float,
+    heat-mem: float,
+    heat-gpu: float,
+    heat-io: float,
+    heat-net: float,
+    kids: bool,
+    open: bool,
+    depth: int,
+    selected: bool,
+}
+export struct Part { name: string, value: string, graph: Plot }
+export struct Meter { label: string, sub: string, value: string, fill: float, graph: Plot, open: bool, cols: int, parts: [Part] }
+export struct Fact { key: string, value: string }
+export struct Detail {
+    name: string,
+    exe: string,
+    letter: string,
+    icon: image,
+    has-icon: bool,
+    verdict: string,
+    level: int,
+    why: string,
+    locked: bool,
+    suspended: bool,
+    confirm: bool,
+    cpu: string,
+    mem: string,
+    vram: string,
+    has-vram: bool,
+    cpu-graph: Plot,
+    mem-graph: Plot,
+    vram-graph: Plot,
+    facts: [Fact],
+    location: string,
+}
+
+export component Btn inherits Rectangle {
+    in property <string> label;
+    in property <bool> enabled: true;
+    in property <color> fill: Look.raised;
+    in property <color> outline: Look.edge;
+    callback clicked;
+    height: 32px;
+    min-width: txt.preferred-width + 24px;
+    border-radius: 7px;
+    border-width: 1px;
+    border-color: fs.has-focus ? Look.accent : outline;
+    background: enabled && ta.has-hover ? fill.brighter(25%) : fill;
+    accessible-role: button;
+    accessible-label: label;
+    accessible-enabled: enabled;
+    accessible-action-default => { if (enabled) { clicked(); } }
+    fs := FocusScope {
+        enabled: root.enabled;
+        key-pressed(e) => {
+            if (e.text == " " || e.text == Key.Return) { root.clicked(); return accept; }
+            reject
+        }
+    }
+    ta := TouchArea { enabled: root.enabled; mouse-cursor: pointer; clicked => { root.clicked(); } }
+    txt := T { text: root.label; horizontal-alignment: center; color: root.enabled ? Look.text : #8a8597; }
+}
+
+export component LinkText inherits Rectangle {
+    in property <string> label;
+    in property <color> ink: Look.dim;
+    callback clicked;
+    min-width: txt.preferred-width;
+    accessible-role: button;
+    accessible-label: label;
+    accessible-action-default => { clicked(); }
+    TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+    txt := T { text: root.label; color: root.ink; font-size: 12px; }
+}
+
+export component Tile inherits Rectangle {
+    in property <image> icon;
+    in property <bool> has-icon;
+    in property <string> letter;
+    in property <length> size: 20px;
+    width: size;
+    height: size;
+    if has-icon: Image { source: icon; width: size; height: size; image-fit: contain; }
+    if !has-icon: Rectangle {
+        background: #2a2738;
+        border-radius: size / 4;
+        T { text: letter; color: #d6cffb; font-size: size * 0.55; font-weight: 600; horizontal-alignment: center; }
+    }
+}
+
+export component Head inherits Rectangle {
+    in property <string> top;
+    in property <string> label;
+    in property <int> sort;
+    in property <bool> left;
+    callback clicked;
+    accessible-role: button;
+    accessible-label: "Sort by " + label;
+    accessible-action-default => { clicked(); }
+    TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+    VerticalLayout {
+        padding-left: 8px;
+        padding-right: 8px;
+        alignment: center;
+        if top != "": T { text: top; font-size: 14px; font-weight: 600; horizontal-alignment: right; }
+        T {
+            text: label + (sort < 0 ? " ↓" : sort > 0 ? " ↑" : "");
+            color: Look.dim;
+            horizontal-alignment: left ? TextHorizontalAlignment.left : TextHorizontalAlignment.right;
+        }
+    }
+}
+
+export component Cell inherits Rectangle {
+    in property <string> text;
+    in property <float> heat;
+    in property <color> ink: Look.text;
+    background: heat > 0.01 ? Colors.rgba(139, 92, 246, heat) : transparent;
+    T { x: 0; width: parent.width - 8px; text: root.text; color: root.ink; horizontal-alignment: right; }
+}
+
+export component Close inherits Rectangle {
+    callback clicked;
+    width: 28px;
+    accessible-role: button;
+    accessible-label: "Close details";
+    accessible-action-default => { clicked(); }
+    T { text: "\u{e711}"; font-family: "Segoe MDL2 Assets"; font-size: 11px; color: Look.dim; horizontal-alignment: center; }
+    TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
+export component Segments inherits Rectangle {
+    in property <[string]> labels;
+    in property <int> current;
+    callback picked(int);
+    border-width: 1px;
+    border-color: #2a2835;
+    border-radius: 8px;
+    HorizontalLayout {
+        padding: 2px;
+        spacing: 2px;
+        for v[i] in root.labels: Rectangle {
+            horizontal-stretch: 1;
+            border-radius: 6px;
+            background: root.current == i ? #2a2340 : transparent;
+            accessible-role: button;
+            accessible-label: v;
+            accessible-checked: root.current == i;
+            accessible-action-default => { root.picked(i); }
+            TouchArea { mouse-cursor: pointer; clicked => { root.picked(i); } }
+            T { text: v; horizontal-alignment: center; color: root.current == i ? Look.text : Look.dim; }
+        }
+    }
+}
+
+// One of the three buttons at the top right. Windows itself handles the pointer on "maximize".
+export component FrameBtn inherits Rectangle {
+    in property <string> glyph;
+    in property <string> label;
+    in property <bool> hot;
+    in property <bool> closes;
+    callback clicked;
+    property <bool> lit: hot || ta.has-hover;
+    width: 46px;
+    background: !lit ? transparent : closes ? #c42b1c : #272534;
+    accessible-role: button;
+    accessible-label: label;
+    accessible-action-default => { clicked(); }
+    ta := TouchArea { clicked => { root.clicked(); } }
+    T { text: glyph; font-family: "Segoe MDL2 Assets"; font-size: 10px; color: closes && lit ? white : Look.text; horizontal-alignment: center; }
+}
+
+export component NavItem inherits Rectangle {
+    in property <string> label;
+    in property <string> count;
+    in property <bool> current;
+    callback clicked;
+    height: 36px;
+    border-radius: 7px;
+    background: current ? #241a34 : ta.has-hover ? #181720 : transparent;
+    accessible-role: tab;
+    accessible-label: label;
+    accessible-item-selected: current;
+    accessible-action-default => { clicked(); }
+    ta := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+    T { x: 12px; text: label; color: current ? #ddd0ff : #b8b4c4; }
+    T { x: parent.width - self.width - 10px; text: count; color: Look.dim; font-size: 12px; }
+}
+export component Toggle inherits Rectangle {
+    in property <string> label;
+    in property <bool> on;
+    callback toggled(bool);
+    height: 32px;
+    min-width: 44px + txt.preferred-width;
+    accessible-role: switch;
+    accessible-label: label;
+    accessible-checkable: true;
+    accessible-checked: on;
+    accessible-action-default => { toggled(!on); }
+    fs := FocusScope {
+        key-pressed(e) => {
+            if (e.text == " " || e.text == Key.Return) { root.toggled(!root.on); return accept; }
+            reject
+        }
+    }
+    TouchArea { mouse-cursor: pointer; clicked => { root.toggled(!root.on); } }
+    Rectangle {
+        x: 0;
+        width: 34px;
+        height: 18px;
+        border-radius: 9px;
+        border-width: 1px;
+        border-color: fs.has-focus ? white : root.on ? Look.accent : Look.edge;
+        background: root.on ? Look.accent : Look.raised;
+        Rectangle { x: root.on ? 19px : 3px; width: 12px; height: 12px; border-radius: 6px; background: root.on ? white : Look.dim; }
+    }
+    txt := T { x: 44px; text: root.label; }
+}

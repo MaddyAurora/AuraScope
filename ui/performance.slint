@@ -1,0 +1,156 @@
+import { Look, T, Btn, Meter, Fact } from "base.slint";
+import { Plot, Graph, QuietGraph } from "graph.slint";
+
+export struct PerfPart { name: string, value: string, sub: string, note: string, graph: Plot }
+export struct PerfUser { key: string, name: string, value: string }
+export struct Perf {
+    label: string,
+    value: string,
+    hardware: string,
+    graph: Plot,
+    top: string,
+    // Set when the graph has two lines, such as read and write.
+    first: string,
+    second: string,
+    parts-title: string,
+    parts: [PerfPart],
+    cols: int,
+    has-sub: bool,
+    has-note: bool,
+    facts: [Fact],
+    users-title: string,
+    users: [PerfUser],
+}
+
+export component PerformancePage inherits HorizontalLayout {
+    in property <[Meter]> meters;
+    in property <int> current;
+    in property <Perf> perf;
+    in property <bool> narrow;
+    out property <length> plot-width: big.width;
+    callback pick(int);
+    callback open-user(string);
+    callback compact;
+
+    property <length> gap: 10px;
+    property <length> part-height: perf.has-note ? 109px : perf.has-sub ? 92px : 74px;
+    property <int> part-rows: ceil(perf.parts.length / max(1, perf.cols));
+
+    Rectangle {
+        width: root.narrow ? 176px : 204px;
+        VerticalLayout {
+            padding: 10px;
+            spacing: 3px;
+            alignment: start;
+            for m[i] in root.meters: Rectangle {
+                height: 56px;
+                border-radius: 8px;
+                background: root.current == i ? Look.picked : ta.has-hover ? #15141d : transparent;
+                accessible-role: tab;
+                accessible-label: m.label + " " + m.value;
+                accessible-item-selected: root.current == i;
+                accessible-action-default => { root.pick(i); }
+                ta := TouchArea { mouse-cursor: pointer; clicked => { root.pick(i); } }
+                QuietGraph { x: 10px; width: 60px; height: 34px; plot: m.graph; }
+                T { x: 82px; y: 10px; text: m.label; font-weight: 600; }
+                T { x: 82px; y: 29px; width: parent.width - 88px; text: m.value; color: Look.dim; }
+            }
+        }
+    }
+    Rectangle { width: 1px; background: Look.line; }
+    Flickable {
+        horizontal-stretch: 1;
+        content-width: self.width;
+        content-height: max(self.height, body.preferred-height);
+        body := VerticalLayout {
+            width: parent.width;
+            alignment: start;
+            padding: 18px;
+            padding-left: 22px;
+            padding-right: 22px;
+            spacing: 18px;
+            HorizontalLayout {
+                spacing: 12px;
+                T { text: perf.label; font-size: 22px; font-weight: 600; }
+                T { text: perf.value; font-size: 22px; color: Look.accent-text; }
+                T { text: perf.hardware; color: Look.dim; horizontal-alignment: right; horizontal-stretch: 1; }
+            }
+            VerticalLayout {
+                spacing: 6px;
+                big := Graph {
+                    height: 182px;
+                    background: #0f0f15;
+                    border-radius: 8px;
+                    plot: perf.graph;
+                    double-clicked => { root.compact(); }
+                    accessible-role: image;
+                    accessible-label: perf.label + ", last 60 updates, now " + perf.value;
+                    for i in 3: Rectangle { x: 1px; width: parent.width - 2px; y: parent.height * (i + 1) / 4; height: 1px; background: #1f1d29; }
+                }
+                HorizontalLayout {
+                    spacing: 14px;
+                    T { text: "Last 60 updates"; font-size: 12px; color: Look.dim; }
+                    if perf.first != "": T { text: perf.first; font-size: 12px; color: Look.accent-text; }
+                    if perf.second != "": T { text: perf.second; font-size: 12px; color: Look.sending; }
+                    T { text: "Top of chart: " + perf.top; font-size: 12px; color: Look.dim; horizontal-alignment: right; horizontal-stretch: 1; }
+                }
+            }
+            VerticalLayout {
+                spacing: 8px;
+                T { text: perf.parts-title; font-weight: 600; }
+                grid := Rectangle {
+                    height: root.part-rows * root.part-height + max(0, root.part-rows - 1) * root.gap;
+                    property <length> w: (self.width - (max(1, perf.cols) - 1) * root.gap) / max(1, perf.cols);
+                    for p[i] in perf.parts: Rectangle {
+                        x: mod(i, max(1, perf.cols)) * (grid.w + root.gap);
+                        y: floor(i / max(1, perf.cols)) * (root.part-height + root.gap);
+                        width: grid.w;
+                        height: root.part-height;
+                        accessible-role: image;
+                        accessible-label: p.name + " " + p.value + " " + p.sub;
+                        T { x: 0; y: 0; width: parent.width - value.preferred-width - 6px; height: 17px; text: p.name; font-size: 12px; }
+                        value := T { x: parent.width - self.width; y: 0; height: 17px; text: p.value; font-size: 12px; color: Look.accent-text; }
+                        Graph { x: 0; y: 21px; width: parent.width; height: 52px; background: #0f0f15; plot: p.graph; }
+                        if perf.has-sub: T { x: 0; y: 75px; width: parent.width; height: 17px; text: p.sub; font-size: 12px; color: Look.dim; }
+                        if perf.has-note: T { x: 0; y: 91px; width: parent.width; height: 17px; text: p.note; font-size: 12px; color: Look.dim; }
+                    }
+                }
+            }
+            HorizontalLayout {
+                spacing: 28px;
+                facts := Rectangle {
+                    horizontal-stretch: 1;
+                    min-width: 200px;
+                    preferred-width: 200px;
+                    height: ceil(perf.facts.length / 2) * 52px;
+                    for f[i] in perf.facts: Rectangle {
+                        x: mod(i, 2) * facts.width / 2;
+                        y: floor(i / 2) * 52px;
+                        width: facts.width / 2 - 8px;
+                        height: 44px;
+                        T { x: 0; y: 0; width: parent.width; text: f.key; font-size: 12px; color: Look.dim; }
+                        T { x: 0; y: 18px; width: parent.width; text: f.value; font-size: 16px; font-weight: 600; }
+                    }
+                }
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    preferred-width: 200px;
+                    alignment: start;
+                    T { text: perf.users-title; font-weight: 600; height: 24px; vertical-alignment: top; }
+                    if perf.users.length == 0: T { text: "Nothing right now."; color: Look.dim; }
+                    for u in perf.users: Rectangle {
+                        height: 32px;
+                        border-radius: 6px;
+                        background: ut.has-hover ? #1b1a24 : transparent;
+                        accessible-role: button;
+                        accessible-label: u.name + " " + u.value + ", show in Processes";
+                        accessible-action-default => { root.open-user(u.key); }
+                        ut := TouchArea { mouse-cursor: pointer; clicked => { root.open-user(u.key); } }
+                        T { x: 8px; width: parent.width - uv.preferred-width - 26px; text: u.name; }
+                        uv := T { x: parent.width - self.width - 8px; text: u.value; color: Look.accent-text; }
+                    }
+                }
+            }
+        }
+    }
+}

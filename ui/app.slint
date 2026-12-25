@@ -1,0 +1,723 @@
+import { ListView } from "std-widgets.slint";
+import { Row, Part, Meter, Fact, Detail, Look, T, Btn, LinkText, Tile, Head, Cell, Close, Segments, FrameBtn, NavItem } from "base.slint";
+import { Plot, Read, Graph, QuietGraph } from "graph.slint";
+import { Perf, PerfPart, PerfUser, PerformancePage } from "performance.slint";
+import { ListRow, ListPage } from "lists.slint";
+import { NetRow, NetServer, NetDetail, ConnectionsPage, ConnectionPanel } from "connections.slint";
+export { Row, Part, Meter, Fact, Detail, NetRow, NetServer, NetDetail, Perf, PerfPart, PerfUser, ListRow, Plot, Read }
+
+component LocationRow inherits HorizontalLayout {
+    in property <string> path;
+    callback open;
+    callback copy;
+    property <bool> copied;
+    spacing: 12px;
+    VerticalLayout {
+        alignment: start;
+        key := T {
+            text: "Location";
+            min-width: self.preferred-width;
+            color: open-area.has-hover ? white : Look.accent-text;
+            accessible-role: button;
+            accessible-label: "Show the file in its folder";
+            accessible-action-default => { root.open(); }
+            open-area := TouchArea { mouse-cursor: pointer; clicked => { root.open(); } }
+            Rectangle { y: parent.height - 1px; height: 1px; background: key.color; visible: open-area.has-hover; }
+        }
+    }
+    VerticalLayout {
+        alignment: start;
+        horizontal-stretch: 1;
+        Text {
+            text: root.path;
+            color: copy-area.has-hover ? white : Look.text;
+            font-size: 13px;
+            wrap: char-wrap;
+            horizontal-alignment: right;
+            accessible-role: button;
+            accessible-label: "Copy " + root.path;
+            accessible-action-default => { root.copy(); }
+            copy-area := TouchArea { mouse-cursor: pointer; clicked => { root.copy(); root.copied = true; done.running = true; } }
+        }
+        T { text: root.copied ? "Copied" : copy-area.has-hover ? "Click to copy" : ""; font-size: 11px; color: root.copied ? #86efac : Look.dim; horizontal-alignment: right; height: 16px; }
+    }
+    done := Timer { interval: 1.5s; running: false; triggered => { root.copied = false; self.running = false; } }
+}
+
+export component MainWindow inherits Window {
+    title: "AuraScope";
+    icon: @image-url("icon.svg");
+    background: Look.back;
+    default-font-family: "Segoe UI";
+    default-font-size: 13px;
+    preferred-width: 1240px;
+    preferred-height: 760px;
+    min-width: 880px;
+    min-height: 480px;
+
+    in property <int> page;
+    in property <bool> zoomed;
+    in property <bool> max-hot;
+    out property <length> search-from: search-box.absolute-position.x;
+    out property <length> search-to: search-from + search-box.width;
+    out property <length> logo-to: logo.absolute-position.x + logo.preferred-width;
+    callback bar-moved;
+    changed width => { bar-moved(); }
+    changed search-to => { bar-moved(); }
+    changed logo-to => { bar-moved(); }
+    callback minimize;
+    callback maximize;
+    callback quit;
+    callback go(int);
+    public function clear-search() { search.text = ""; }
+
+    in property <Perf> perf;
+    in property <int> perf-current;
+    out property <length> perf-plot-width: 700px;
+    callback perf-pick(int);
+    callback perf-open-user(string);
+
+    in property <[ListRow]> list-rows;
+    in property <string> list-note;
+    in property <string> list-empty;
+    in property <int> list-scope;
+    in property <bool> at-sign-in;
+    in property <bool> keep-in-tray;
+    callback set-sign-in(bool);
+    callback set-keep(bool);
+    callback list-act(string);
+    callback list-set-scope(int);
+
+    in property <[NetRow]> net-rows;
+    in property <string> net-say;
+    in property <Plot> net-graph;
+    in property <string> net-down;
+    in property <string> net-up;
+    in property <string> net-top;
+    in property <int> net-scope;
+    in property <int> net-sort: 1;
+    in property <bool> net-sort-down: true;
+    in property <bool> net-split;
+    in property <bool> admin;
+    in property <string> net-trouble;
+    in property <int> net-count;
+    in property <bool> has-net-detail;
+    in property <NetDetail> net-detail;
+    out property <length> net-plot-width: 700px;
+    callback net-set-scope(int);
+    callback net-sort-by(int);
+    callback net-pick(string);
+    callback net-close;
+    callback net-unlock;
+    callback net-show-process;
+
+    in property <[Row]> rows;
+    in property <[Meter]> meters;
+    in property <string> verdict;
+    in property <string> verdict-link;
+    in property <int> process-count;
+    in property <string> message;
+    in property <string> interval;
+    in property <bool> paused;
+    in property <int> view-mode;
+    in property <int> sort-col;
+    in property <bool> sort-down;
+    in property <[string]> totals: ["", "", "", "", ""];
+    in property <bool> has-detail;
+    in property <Detail> detail;
+    out property <string> query <=> search.text;
+
+    callback pick(string);
+    callback toggle(string);
+    callback sort(int);
+    callback set-view(int);
+    callback searched(string);
+    callback hovering(bool);
+    property <string> hovered;
+    changed hovered => { hovering(hovered != ""); }
+    callback look-closer;
+    callback close-detail;
+    callback end-task;
+    callback suspend;
+    callback next-interval;
+    callback pause;
+    callback compact(int);
+    callback open-location(string);
+    callback copy-location(string);
+
+    property <length> w-pid: root.width < (root.has-detail ? 1200px : 900px) ? 0px : 60px;
+    property <length> w-cpu: 64px;
+    property <length> w-mem: 76px;
+    property <length> w-gpu: 124px;
+    property <length> w-io: root.width < (root.has-detail ? 1120px : 840px) ? 0px : 80px;
+    property <length> w-net: root.width < 980px && root.has-detail ? 0px : 84px;
+    function dir(col: int) -> int { return sort-col != col ? 0 : sort-down ? -1 : 1; }
+
+    VerticalLayout {
+        // Sized by hand so the panel widths can depend on the window's width.
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        // Top bar
+        Rectangle {
+            height: 48px;
+            background: Look.side;
+            HorizontalLayout {
+                padding-left: 14px;
+                HorizontalLayout {
+                    width: 182px;
+                    spacing: 9px;
+                    VerticalLayout { alignment: center; Image { source: @image-url("icon.svg"); width: 24px; height: 24px; } }
+                    // The mouse reaches this through Windows, as part of the title bar: dragging moves
+                    // the window and a double-click opens compact mode. See frame.rs.
+                    logo := T {
+                        text: "AuraScope";
+                        font-size: 15px;
+                        font-weight: 600;
+                        accessible-role: button;
+                        accessible-label: "AuraScope, open compact mode";
+                        accessible-action-default => { root.compact(-1); }
+                    }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    max-width: 420px;
+                    horizontal-stretch: 1;
+                    search-box := Rectangle {
+                        height: 32px;
+                        background: Look.back;
+                        border-radius: 7px;
+                        border-width: 1px;
+                        border-color: search.has-focus ? Look.accent : Look.edge;
+                        T { x: 12px; width: parent.width - 24px; text: root.page == 1 ? "Search app, address or :port" : root.page == 3 ? "Search startup apps" : root.page == 4 ? "Search services" : "Search name or PID"; color: Look.dim; visible: search.text == ""; }
+                        search := TextInput {
+                            x: 12px;
+                            width: parent.width - 24px;
+                            height: 100%;
+                            single-line: true;
+                            vertical-alignment: center;
+                            color: Look.text;
+                            selection-background-color: Look.accent;
+                            accessible-label: "Search";
+                            edited => { root.searched(self.text); }
+                            key-pressed(e) => {
+                                if (e.text == Key.Escape) { self.text = ""; root.searched(""); return accept; }
+                                reject
+                            }
+                        }
+                    }
+                }
+                Rectangle { width: 12px; }
+                // Empty on purpose: the window is dragged from here.
+                Rectangle { horizontal-stretch: 1; min-width: 40px; }
+                FrameBtn { glyph: "\u{e921}"; label: "Minimize"; clicked => { root.minimize(); } }
+                FrameBtn { glyph: root.zoomed ? "\u{e923}" : "\u{e922}"; label: root.zoomed ? "Restore" : "Maximize"; hot: root.max-hot; clicked => { root.maximize(); } }
+                FrameBtn { glyph: "\u{e8bb}"; label: "Close"; closes: true; clicked => { root.quit(); } }
+            }
+        }
+        Rectangle { height: 1px; background: Look.line; }
+
+        HorizontalLayout {
+            vertical-stretch: 1;
+            // Sidebar
+            Rectangle {
+                width: root.width < 1060px ? 148px : 190px;
+                background: Look.side;
+                VerticalLayout {
+                    padding: 10px;
+                    spacing: 3px;
+                    NavItem { label: "Processes"; count: root.process-count; current: root.page == 0; clicked => { root.go(0); } }
+                    NavItem { label: "Performance"; current: root.page == 2; clicked => { root.go(2); } }
+                    NavItem { label: "Connections"; count: root.net-count > 0 ? root.net-count : ""; current: root.page == 1; clicked => { root.go(1); } }
+                    NavItem { label: "Startup"; current: root.page == 3; clicked => { root.go(3); } }
+                    NavItem { label: "Services"; current: root.page == 4; clicked => { root.go(4); } }
+                    Rectangle { vertical-stretch: 1; }
+                    // The Performance page lists these itself.
+                    if root.page != 2: VerticalLayout { spacing: 3px; for m[i] in root.meters: Rectangle {
+                        height: 36px;
+                        border-radius: 6px;
+                        background: mt.has-hover ? #181720 : transparent;
+                        accessible-role: button;
+                        accessible-label: m.label + " " + m.value + ", open in Performance";
+                        accessible-action-default => { root.perf-pick(i); }
+                        mt := TouchArea { mouse-cursor: pointer; clicked => { root.perf-pick(i); } }
+                        T { x: 8px; y: 5px; text: m.label; color: Look.dim; font-size: 12px; }
+                        T { x: parent.width - self.width - 8px; y: 5px; text: m.value; font-size: 12px; }
+                        Rectangle {
+                            x: 8px;
+                            y: 26px;
+                            width: parent.width - 16px;
+                            height: 3px;
+                            border-radius: 1.5px;
+                            background: #252332;
+                            Rectangle { x: 0; width: parent.width * m.fill; border-radius: 1.5px; background: Look.accent; }
+                        }
+                    } }
+                }
+            }
+            Rectangle { width: 1px; background: Look.line; }
+
+            // Processes
+            if root.page == 0: VerticalLayout {
+                horizontal-stretch: 1;
+                HorizontalLayout {
+                    height: 56px;
+                    padding: 12px;
+                    spacing: 10px;
+                    T { text: root.verdict; font-size: 15px; horizontal-stretch: 0; }
+                    link := LinkText { label: root.verdict-link; ink: Look.accent-text; clicked => { root.look-closer(); } }
+                    Rectangle { horizontal-stretch: 1; }
+                    Segments { width: 212px; labels: ["Grouped", "Tree", "Flat"]; current: root.view-mode; picked(i) => { root.set-view(i); } }
+                }
+                Rectangle {
+                    height: 48px;
+                    background: #0f0f15;
+                    HorizontalLayout {
+                        padding-right: 14px;
+                        Head { horizontal-stretch: 1; min-width: 120px; left: true; label: "Name"; sort: root.dir(0); clicked => { root.sort(0); } }
+                        if root.w-pid > 0px: Head { width: root.w-pid; label: "PID"; sort: root.dir(1); clicked => { root.sort(1); } }
+                        Head { width: root.w-cpu; top: root.totals[0]; label: "CPU"; sort: root.dir(2); clicked => { root.sort(2); } }
+                        Head { width: root.w-mem; top: root.totals[1]; label: "Memory"; sort: root.dir(3); clicked => { root.sort(3); } }
+                        Rectangle {
+                            width: root.w-gpu;
+                            accessible-role: button;
+                            accessible-label: "Sort by GPU, then VRAM";
+                            accessible-action-default => { root.sort(4); }
+                            TouchArea { mouse-cursor: pointer; clicked => { root.sort(4); } }
+                            T { y: 6px; height: 18px; width: parent.width - 8px; x: 0; text: root.totals[2]; font-size: 14px; font-weight: 600; horizontal-alignment: right; }
+                            HorizontalLayout {
+                                y: 24px;
+                                height: 18px;
+                                padding-right: 8px;
+                                alignment: end;
+                                spacing: 4px;
+                                gh := T { text: "GPU" + (root.dir(4) < 0 ? " ↓" : root.dir(4) > 0 ? " ↑" : ""); color: root.dir(4) != 0 ? Look.accent-text : Look.dim; }
+                                T { text: "/"; color: Look.dim; }
+                                vh := T { text: "VRAM" + (root.dir(5) < 0 ? " ↓" : root.dir(5) > 0 ? " ↑" : ""); color: root.dir(5) != 0 ? Look.accent-text : Look.dim; }
+                            }
+                        }
+                        if root.w-io > 0px: Head { width: root.w-io; top: root.totals[3]; label: "I/O"; sort: root.dir(6); clicked => { root.sort(6); } }
+                        if root.w-net > 0px: Head { width: root.w-net; top: root.totals[4]; label: "Network"; sort: root.dir(7); clicked => { root.sort(7); } }
+                    }
+                    Rectangle { y: parent.height - 1px; height: 1px; background: #2a2835; }
+                }
+                Rectangle {
+                    vertical-stretch: 1;
+                    list := ListView {
+                        for r in root.rows: Rectangle {
+                            height: 32px;
+                            background: r.selected ? Look.picked : r.head ? #0f0f15 : rt.has-hover ? #15141d : transparent;
+                            accessible-role: list-item;
+                            accessible-label: r.name + (r.head ? "" : ", CPU " + r.cpu + ", memory " + r.mem);
+                            accessible-item-selected: r.selected;
+                            accessible-action-default => { root.pick(r.key); }
+                            rt := TouchArea {
+                                enabled: !r.head;
+                                changed has-hover => {
+                                    if (self.has-hover) { root.hovered = r.key; } else if (root.hovered == r.key) { root.hovered = ""; }
+                                }
+                                clicked => { root.pick(r.key); }
+                            }
+                            if r.head: HorizontalLayout {
+                                padding-left: 12px;
+                                spacing: 6px;
+                                alignment: start;
+                                T { text: r.name; color: Look.accent-text; font-weight: 600; }
+                                T { text: r.note; color: Look.dim; }
+                            }
+                            if !r.head: HorizontalLayout {
+                                padding-right: 14px;
+                                Rectangle {
+                                    horizontal-stretch: 1;
+                                    min-width: 120px;
+                                    if r.kids: Rectangle {
+                                        x: 6px + r.depth * 18px;
+                                        width: 24px;
+                                        T { text: r.open ? "\u{e70d}" : "\u{e76c}"; font-family: "Segoe MDL2 Assets"; font-size: 9px; color: Look.dim; horizontal-alignment: center; }
+                                        TouchArea { mouse-cursor: pointer; clicked => { root.toggle(r.key); } }
+                                    }
+                                    HorizontalLayout {
+                                        x: 34px + r.depth * 18px;
+                                        width: parent.width - self.x;
+                                        spacing: 8px;
+                                        alignment: start;
+                                        VerticalLayout { alignment: center; Tile { icon: r.icon; has-icon: r.has-icon; letter: r.letter; } }
+                                        T { text: r.name; max-width: parent.width - 34px - (r.note == "" ? 0px : 62px); }
+                                        T { text: r.note; color: Look.dim; font-size: 12px; }
+                                    }
+                                }
+                                if root.w-pid > 0px: Cell { width: root.w-pid; text: r.pid; ink: Look.dim; }
+                                Cell { width: root.w-cpu; text: r.cpu; heat: r.heat-cpu; }
+                                Cell { width: root.w-mem; text: r.mem; heat: r.heat-mem; }
+                                Cell { width: root.w-gpu; text: r.gpu; heat: r.heat-gpu; }
+                                if root.w-io > 0px: Cell { width: root.w-io; text: r.io; heat: r.heat-io; }
+                                if root.w-net > 0px: Cell { width: root.w-net; text: r.net; heat: r.heat-net; }
+                            }
+                            Rectangle { y: parent.height - 1px; height: 1px; background: #1b1a23; }
+                        }
+                    }
+                    if root.rows.length == 0: T {
+                        text: root.query == "" ? "Reading processes…" : "No process matches “" + root.query + "”. Press Esc to clear.";
+                        color: Look.dim;
+                        horizontal-alignment: center;
+                    }
+                }
+            }
+
+            if root.page == 3 || root.page == 4: ListPage {
+                horizontal-stretch: 1;
+                services: root.page == 4;
+                rows: root.list-rows;
+                note: root.list-note;
+                empty: root.list-empty;
+                scope: root.list-scope;
+                admin: root.admin;
+                set-scope(i) => { root.list-set-scope(i); }
+                act(k) => { root.list-act(k); }
+                at-sign-in: root.at-sign-in;
+                keep-in-tray: root.keep-in-tray;
+                set-sign-in(on) => { root.set-sign-in(on); }
+                set-keep(on) => { root.set-keep(on); }
+                unlock => { root.net-unlock(); }
+            }
+            if root.page == 2: PerformancePage {
+                horizontal-stretch: 1;
+                init => { root.perf-plot-width = self.plot-width; }
+                changed plot-width => { root.perf-plot-width = self.plot-width; }
+                meters: root.meters;
+                current: root.perf-current;
+                perf: root.perf;
+                narrow: root.width < 1060px;
+                pick(i) => { root.perf-pick(i); }
+                open-user(k) => { root.perf-open-user(k); }
+                compact => { root.compact(root.perf-current); }
+            }
+            if root.page == 1: ConnectionsPage {
+                horizontal-stretch: 1;
+                init => { root.net-plot-width = self.plot-width; }
+                changed plot-width => { root.net-plot-width = self.plot-width; }
+                rows: root.net-rows;
+                say: root.net-say;
+                graph: root.net-graph;
+                down: root.net-down;
+                up: root.net-up;
+                top: root.net-top;
+                scope: root.net-scope;
+                sort-col: root.net-sort;
+                sort-down: root.net-sort-down;
+                split: root.net-split;
+                admin: root.admin;
+                trouble: root.net-trouble;
+                query: root.query;
+                narrow: root.width < 1060px;
+                set-scope(i) => { root.net-set-scope(i); }
+                sort(i) => { root.net-sort-by(i); }
+                pick(k) => { root.net-pick(k); }
+                unlock => { root.net-unlock(); }
+                hovering(h) => { root.hovering(h); }
+            }
+            if root.page == 1 && root.has-net-detail: Rectangle { width: 1px; background: Look.line; }
+            if root.page == 1 && root.has-net-detail: Rectangle {
+                width: root.width < 1060px ? 250px : 308px;
+                background: Look.side;
+                ConnectionPanel {
+                    x: 0;
+                    y: 0;
+                    width: parent.width;
+                    height: parent.height;
+                    detail: root.net-detail;
+                    split: root.net-split;
+                    close => { root.net-close(); }
+                    show-process => { root.net-show-process(); }
+                }
+            }
+
+            // Details
+            if root.page == 0 && root.has-detail: Rectangle { width: 1px; background: Look.line; }
+            if root.page == 0 && root.has-detail: Rectangle {
+                width: root.width < 1060px ? 250px : 308px;
+                background: Look.side;
+                VerticalLayout {
+                    HorizontalLayout {
+                        padding: 14px;
+                        spacing: 10px;
+                        VerticalLayout { alignment: center; Tile { size: 34px; icon: root.detail.icon; has-icon: root.detail.has-icon; letter: root.detail.letter; } }
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            T { text: root.detail.name; font-size: 15px; font-weight: 600; }
+                            T { text: root.detail.exe; font-size: 12px; color: Look.dim; }
+                        }
+                        Close { clicked => { root.close-detail(); } }
+                    }
+                    Flickable {
+                        vertical-stretch: 1;
+                        content-width: self.width;
+                        content-height: max(self.height, body.preferred-height);
+                        body := VerticalLayout {
+                            width: parent.width;
+                            alignment: start;
+                            padding-left: 14px;
+                            padding-right: 14px;
+                            padding-bottom: 14px;
+                            spacing: 12px;
+                            Rectangle {
+                                background: #181721;
+                                border-radius: 8px;
+                                VerticalLayout {
+                                    padding: 12px;
+                                    spacing: 3px;
+                                    T { text: root.detail.verdict; font-weight: 600; color: root.detail.level == 0 ? #86efac : root.detail.level == 1 ? #fcd34d : #fca5a5; }
+                                    Text { text: root.detail.why; color: #cbc7d6; font-size: 13px; wrap: word-wrap; }
+                                }
+                            }
+                            VerticalLayout {
+                                spacing: 5px;
+                                HorizontalLayout { T { text: "CPU"; color: Look.dim; } T { text: root.detail.cpu; horizontal-alignment: right; } }
+                                Graph { height: 48px; plot: root.detail.cpu-graph; }
+                            }
+                            VerticalLayout {
+                                spacing: 5px;
+                                HorizontalLayout { T { text: "Memory"; color: Look.dim; } T { text: root.detail.mem; horizontal-alignment: right; } }
+                                Graph { height: 48px; plot: root.detail.mem-graph; }
+                            }
+                            if root.detail.has-vram: VerticalLayout {
+                                spacing: 5px;
+                                HorizontalLayout { T { text: "VRAM"; color: Look.dim; } T { text: root.detail.vram; horizontal-alignment: right; } }
+                                Graph { height: 48px; plot: root.detail.vram-graph; }
+                            }
+                            for f in root.detail.facts: HorizontalLayout {
+                                spacing: 12px;
+                                T { text: f.key; min-width: self.preferred-width; color: Look.dim; vertical-alignment: top; horizontal-stretch: 0; }
+                                Text { text: f.value; color: Look.text; font-size: 13px; wrap: word-wrap; horizontal-alignment: right; horizontal-stretch: 1; }
+                            }
+                            if root.detail.location != "": LocationRow {
+                                path: root.detail.location;
+                                open => { root.open-location(self.path); }
+                                copy => { root.copy-location(self.path); }
+                            }
+                        }
+                    }
+                    Rectangle { height: 1px; background: Look.line; }
+                    HorizontalLayout {
+                        padding: 12px;
+                        spacing: 8px;
+                        Btn { horizontal-stretch: 1; label: root.detail.suspended ? "Resume" : "Suspend"; enabled: !root.detail.locked; clicked => { root.suspend(); } }
+                        Btn {
+                            horizontal-stretch: 1;
+                            label: root.detail.confirm ? "End anyway" : "End task";
+                            enabled: !root.detail.locked;
+                            fill: root.detail.locked ? Look.raised : #7f1d2d;
+                            outline: root.detail.locked ? Look.edge : #b4364b;
+                            clicked => { root.end-task(); }
+                        }
+                    }
+                }
+            }
+        }
+
+        Rectangle { height: 1px; background: Look.line; }
+        Rectangle {
+            height: 34px;
+            background: Look.side;
+            HorizontalLayout {
+                padding-left: 14px;
+                padding-right: 14px;
+                spacing: 18px;
+                T { text: root.process-count + " processes"; font-size: 12px; color: Look.dim; }
+                T { text: root.message; font-size: 12px; horizontal-stretch: 1; }
+                LinkText { label: "Update every " + root.interval; clicked => { root.next-interval(); } }
+                LinkText { label: root.paused ? "Resume updates" : "Pause updates"; ink: Look.text; clicked => { root.pause(); } }
+            }
+        }
+    }
+}
+
+component IconBtn inherits Rectangle {
+    in property <string> hint;
+    in property <string> path;
+    callback clicked;
+    width: 32px;
+    height: 32px;
+    border-radius: 6px;
+    background: ta.has-hover ? #272534 : transparent;
+    accessible-role: button;
+    accessible-label: hint;
+    accessible-action-default => { clicked(); }
+    ta := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+    @children
+}
+
+component PartBox inherits Rectangle {
+    in property <Part> part;
+    T { x: 0; y: 0; width: parent.width - figure.width - 4px; height: 16px; text: g.hit && root.width > 110px ? g.ago : part.name; font-size: 11px; color: Look.dim; }
+    figure := T { x: parent.width - self.width; y: 0; height: 16px; text: g.hit ? g.text : part.value; font-size: 11px; color: g.hit ? Look.accent-text : Look.text; }
+    ta := TouchArea { }
+    g := QuietGraph { y: 17px; height: parent.height - 18px; plot: part.graph; at: ta.mouse-x; over: ta.has-hover && ta.mouse-y >= self.y; }
+}
+
+export component CompactWindow inherits Window {
+    title: "AuraScope compact";
+    icon: @image-url("icon.svg");
+    no-frame: true;
+    always-on-top: pinned;
+    background: Look.side;
+    default-font-family: "Segoe UI";
+    default-font-size: 13px;
+    min-width: strip ? 620px : 212px;
+    min-height: tall;
+    preferred-width: wide;
+    preferred-height: tall;
+
+    in property <[Meter]> meters;
+    in property <bool> pinned: true;
+    in property <bool> strip;
+    // The opened meter, repeated here for the one-row layout.
+    in property <int> open: -1;
+    in property <[Part]> parts;
+    in property <int> part-count;
+    in property <int> part-cols: 1;
+    callback pin;
+    callback flip;
+    callback restore;
+    callback expand(int);
+    callback move(length, length);
+    callback resized;
+    changed width => { resized(); }
+    changed height => { resized(); }
+
+    out property <length> wide: strip ? 760px : 240px;
+    out property <length> parts-tall: open < 0 ? 0px : strip ? 60px * ceil(part-count / 8) : 50px * ceil(part-count / part-cols) + 8px;
+    out property <length> tall: 47px + (strip ? 70px : 6 * 44px) + parts-tall;
+    // How much higher the window is than it needs to be. Everything below the bar grows with it.
+    out property <float> grow: max(1, (root.height - 47px) / (tall - 47px));
+    // Leaves the words and figures 130px, which "Network 1000 Mbps" just needs.
+    property <length> list-graph: root.width - 164px;
+    property <int> strip-cols: min(8, max(1, part-count));
+    // What the graphs are drawn at.
+    out property <length> graph-w: (strip ? (root.width - 8px) / 6 - 20px : list-graph) - 2px;
+    out property <length> graph-h: (strip ? 66px * grow - 32px : 44px * grow - 12px) - 2px;
+    out property <length> part-w: (strip ? (root.width - 24px - (strip-cols - 1) * 14px) / strip-cols : (root.width - 24px - (part-cols - 1) * 8px) / part-cols) - 2px;
+    out property <length> part-h: 44px * grow - 20px;
+
+    Rectangle {
+        border-width: 1px;
+        border-color: #3b3847;
+        TouchArea {
+            height: 38px;
+            y: 0;
+            double-clicked => { root.restore(); }
+            moved => { if (self.pressed) { root.move(self.mouse-x - self.pressed-x, self.mouse-y - self.pressed-y); } }
+        }
+        Rectangle {
+            x: 10px;
+            y: 3px;
+            width: sw.preferred-width + 42px;
+            height: 32px;
+            accessible-role: switch;
+            accessible-label: "Always on top";
+            accessible-checked: root.pinned;
+            accessible-action-default => { root.pin(); }
+            TouchArea { mouse-cursor: pointer; clicked => { root.pin(); } }
+            Rectangle {
+                x: 0;
+                width: 32px;
+                height: 18px;
+                border-radius: 9px;
+                background: root.pinned ? #7c3aed : Look.edge;
+                Rectangle { x: root.pinned ? 16px : 2px; width: 14px; height: 14px; border-radius: 7px; background: white; }
+            }
+            sw := T { x: 40px; text: "Always on top"; }
+        }
+        IconBtn {
+            x: parent.width - 70px;
+            y: 3px;
+            hint: root.strip ? "Show as a list" : "Show as one row";
+            clicked => { root.flip(); }
+            for i in 3: Rectangle {
+                x: root.strip ? 9px : 9px + i * 5px;
+                y: root.strip ? 11px + i * 4.5px : 11px;
+                width: root.strip ? 14px : 4px;
+                height: root.strip ? 1.5px : 10px;
+                background: #cbc7d6;
+            }
+        }
+        IconBtn {
+            x: parent.width - 36px;
+            y: 3px;
+            hint: "Back to full window";
+            clicked => { root.restore(); }
+            Rectangle { x: 9px; y: 10px; width: 14px; height: 12px; border-width: 1.5px; border-color: #cbc7d6; border-radius: 2px; Rectangle { y: 0; height: 4px; background: #cbc7d6; } }
+        }
+        Rectangle { x: 0; y: 38px; height: 1px; background: Look.line; }
+
+        if !root.strip: Rectangle {
+            x: 4px;
+            y: 43px;
+            width: parent.width - 8px;
+            height: root.height - 47px;
+            for m[i] in root.meters: Rectangle {
+                x: 0;
+                y: (i * 44px + (root.open >= 0 && i > root.open ? root.parts-tall : 0px)) * root.grow;
+                height: (44px + (m.open ? root.parts-tall : 0px)) * root.grow;
+                Rectangle {
+                    y: 0;
+                    height: 44px * root.grow;
+                    border-radius: 6px;
+                    background: m.open ? Look.picked : ta.has-hover ? #181720 : transparent;
+                    accessible-role: button;
+                    accessible-label: m.label + " " + m.value;
+                    accessible-expanded: m.open;
+                    accessible-action-default => { root.expand(i); }
+                    ta := TouchArea { mouse-cursor: pointer; clicked => { root.expand(i); } double-clicked => { root.restore(); } }
+                    lg := QuietGraph { x: 8px; width: root.list-graph; height: parent.height - 12px; plot: m.graph; at: ta.mouse-x - self.x; over: ta.has-hover && self.at >= 0 && self.at <= self.width; }
+                    T { x: lg.width + 18px; y: parent.height / 2 - 17px; height: 18px; text: m.label; }
+                    T { x: lg.width + 18px; y: parent.height / 2; width: parent.width - self.x - 8px; height: 16px; text: lg.hit ? lg.ago : m.sub; font-size: 11px; color: Look.dim; }
+                    T { x: parent.width - self.width - 8px; y: m.sub == "" ? (parent.height - self.height) / 2 : parent.height / 2 - 17px; height: 18px; text: lg.hit ? lg.text : m.value; color: lg.hit ? Look.accent-text : Look.text; font-weight: 600; }
+                }
+                if m.open: Rectangle {
+                    x: 8px;
+                    y: 50px * root.grow;
+                    width: parent.width - 16px;
+                    height: (root.parts-tall - 8px) * root.grow;
+                    for p[j] in m.parts: PartBox {
+                        part: p;
+                        width: (parent.width - (m.cols - 1) * 8px) / m.cols;
+                        height: 44px * root.grow;
+                        x: Math.mod(j, m.cols) * (self.width + 8px);
+                        y: floor(j / m.cols) * 50px * root.grow;
+                    }
+                }
+            }
+        }
+        if root.strip: Rectangle {
+            x: 4px;
+            y: 43px;
+            width: parent.width - 8px;
+            height: root.height - 47px;
+            for m[i] in root.meters: Rectangle {
+                width: parent.width / 6 - 4px;
+                x: i * parent.width / 6 + 2px;
+                y: 0;
+                height: 66px * root.grow;
+                border-radius: 6px;
+                background: m.open ? Look.picked : sa.has-hover ? #181720 : transparent;
+                accessible-role: button;
+                accessible-label: m.label + " " + m.value;
+                accessible-expanded: m.open;
+                accessible-action-default => { root.expand(i); }
+                sa := TouchArea { mouse-cursor: pointer; clicked => { root.expand(i); } double-clicked => { root.restore(); } }
+                T { x: 8px; y: 5px; height: 18px; text: sg.hit ? sg.ago : m.label; font-size: 12px; color: Look.dim; }
+                T { x: parent.width - self.width - 8px; y: 5px; height: 18px; text: sg.hit ? sg.text : m.value; font-size: 12px; color: sg.hit ? Look.accent-text : Look.text; font-weight: 600; }
+                sg := QuietGraph { x: 8px; y: 25px; width: parent.width - 16px; height: parent.height - 32px; plot: m.graph; at: sa.mouse-x - self.x; over: sa.has-hover && sa.mouse-y >= self.y; }
+            }
+            for p[j] in root.parts: PartBox {
+                part: p;
+                width: (parent.width - 16px - (root.strip-cols - 1) * 14px) / root.strip-cols;
+                height: 44px * root.grow;
+                x: 8px + Math.mod(j, root.strip-cols) * (self.width + 14px);
+                y: (76px + floor(j / root.strip-cols) * 56px) * root.grow;
+            }
+        }
+    }
+}

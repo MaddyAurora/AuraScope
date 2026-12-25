@@ -1,0 +1,21 @@
+export global Look {
+    out property <color> back: #0b0b10;
+    out property <color> side: #101016;
+    out property <color> raised: #1b1a24;
+    out property <color> line: #252530;
+    out property <color> edge: #34323f;
+    out property <color> text: #eeeef5;
+    out property <color> dim: #a5a1b3;
+    out property <color> accent: #8b5cf6;
+    out property <color> accent-text: #c4b5fd;
+    out property <color> picked: #221b36;
+    out property <color> sending: #67e8f9;
+    public pure function tone(t: int) -> color { return t == 1 ? accent-text : t == 2 ? sending : dim; }
+}
+
+export component T inherits Text {
+    color: Look.text;
+    font-size: 13px;
+    vertical-alignment: center;
+    overflow: elide;
+}

@@ -1,0 +1,130 @@
+import { ListView } from "std-widgets.slint";
+import { Look, T, Btn, Tile, Segments, Toggle } from "base.slint";
+
+export struct ListRow {
+    key: string,
+    name: string,
+    about: string,
+    letter: string,
+    icon: image,
+    has-icon: bool,
+    second: string,
+    third: string,
+    status: string,
+    on: bool,
+    // Empty when it cannot be changed; `locked` then says why.
+    button: string,
+    locked: string,
+    danger: bool,
+}
+
+component Column inherits T { color: Look.dim; }
+
+export component ListPage inherits VerticalLayout {
+    // Startup apps, or services.
+    in property <bool> services;
+    in property <[ListRow]> rows;
+    in property <string> note;
+    in property <string> empty;
+    in property <int> scope;
+    in property <bool> admin;
+    callback set-scope(int);
+    callback act(string);
+    callback unlock;
+    in property <bool> at-sign-in;
+    in property <bool> keep-in-tray;
+    callback set-sign-in(bool);
+    callback set-keep(bool);
+
+    property <length> room: self.width - 28px;
+    property <length> w-action: 124px;
+    property <length> w-status: 84px;
+    property <length> w-third: 118px;
+    property <length> w-second: (room - w-action - w-status - w-third) * (root.services ? 0.3 : 0.42);
+    property <length> w-name: room - w-action - w-status - w-third - w-second;
+
+    Rectangle {
+        height: 72px;
+        T { x: 14px; y: 13px; text: root.services ? "Services" : "Startup apps"; font-size: 18px; font-weight: 600; }
+        T {
+            x: 14px;
+            y: 41px;
+            width: parent.width - 28px - buttons.preferred-width;
+            text: (root.services ? "Background parts of Windows and your apps. " : "What opens when you sign in. ") + root.note;
+            color: Look.dim;
+        }
+        buttons := HorizontalLayout {
+            x: parent.width - self.width - 14px;
+            y: 20px;
+            width: self.preferred-width;
+            height: 32px;
+            spacing: 10px;
+            if !root.admin: Btn { label: "Restart as administrator"; clicked => { root.unlock(); } }
+            if root.services: Segments { width: 220px; labels: ["All", "Running", "Stopped"]; current: root.scope; picked(i) => { root.set-scope(i); } }
+        }
+    }
+    if !root.services: Rectangle {
+        height: 56px;
+        Rectangle {
+            x: 14px;
+            y: 0;
+            width: parent.width - 28px;
+            height: 44px;
+            background: #181721;
+            border-radius: 8px;
+            HorizontalLayout {
+                x: 14px;
+                y: 6px;
+                width: self.preferred-width;
+                height: 32px;
+                spacing: 28px;
+                T { text: "AuraScope itself"; font-weight: 600; }
+                Toggle { label: "Open in the tray at sign-in"; on: root.at-sign-in; toggled(on) => { root.set-sign-in(on); } }
+                Toggle { label: "Keep in the tray when closed"; on: root.keep-in-tray; toggled(on) => { root.set-keep(on); } }
+            }
+        }
+    }
+    Rectangle {
+        height: 36px;
+        background: #0f0f15;
+        HorizontalLayout {
+            x: 14px;
+            Column { width: root.w-name; text: root.services ? "Service" : "App"; }
+            Column { width: root.w-second; text: root.services ? "Internal name" : "Publisher"; }
+            Column { width: root.w-third; text: root.services ? "Starts" : "Memory now"; }
+            Column { width: root.w-status; text: "Status"; }
+            Column { width: root.w-action; text: "Action"; }
+        }
+        Rectangle { y: parent.height - 1px; height: 1px; background: #2a2835; }
+    }
+    Rectangle {
+        vertical-stretch: 1;
+        ListView {
+            for r in root.rows: Rectangle {
+                height: 50px;
+                background: ta.has-hover ? #15141d : transparent;
+                accessible-role: list-item;
+                accessible-label: r.name + ", " + r.status;
+                ta := TouchArea { }
+                if !root.services: Tile { x: 14px; size: 24px; icon: r.icon; has-icon: r.has-icon; letter: r.letter; }
+                T { x: root.services ? 14px : 48px; y: r.about != "" ? 7px : (parent.height - self.height) / 2; width: root.w-name - self.x; text: r.name; }
+                if r.about != "": T { x: 14px; y: 26px; width: root.w-name - 14px; text: r.about; font-size: 12px; color: Look.dim; }
+                T { x: 14px + root.w-name; width: root.w-second - 12px; text: r.second; color: Look.dim; }
+                T { x: 14px + root.w-name + root.w-second; width: root.w-third - 8px; text: r.third; }
+                T { x: 14px + root.w-name + root.w-second + root.w-third; width: root.w-status - 8px; text: r.status; color: r.on ? #86efac : Look.dim; }
+                if r.button != "": Btn {
+                    x: 14px + root.room - root.w-action;
+                    y: 9px;
+                    width: 98px;
+                    label: r.button;
+                    fill: r.danger ? #7f1d2d : Look.raised;
+                    outline: r.danger ? #b4304a : Look.edge;
+                    clicked => { root.act(r.key); }
+                }
+                if r.button == "": T { x: 14px + root.room - root.w-action; width: root.w-action - 4px; text: r.locked; font-size: 12px; color: Look.dim; }
+                Rectangle { y: parent.height - 1px; height: 1px; background: #1b1a23; }
+            }
+        }
+        if root.empty != "": T { y: 40px; width: parent.width; text: root.empty; color: Look.dim; horizontal-alignment: center; }
+    }
+}

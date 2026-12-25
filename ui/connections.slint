@@ -1,0 +1,266 @@
+import { ListView } from "std-widgets.slint";
+import { Look, T, Btn, LinkText, Tile, Segments, Fact, Close } from "base.slint";
+import { Plot, Graph, QuietGraph } from "graph.slint";
+
+export struct NetRow {
+    key: string,
+    name: string,
+    letter: string,
+    icon: image,
+    has-icon: bool,
+    status: string,
+    // 0 quiet, 1 receiving, 2 sending
+    tone: int,
+    down: string,
+    up: string,
+    total: string,
+    graph: Plot,
+    selected: bool,
+}
+export struct NetServer { host: string, about: string, down: string, up: string }
+export struct NetDetail {
+    name: string,
+    letter: string,
+    icon: image,
+    has-icon: bool,
+    status: string,
+    tone: int,
+    graph: Plot,
+    down: string,
+    up: string,
+    total: string,
+    since: string,
+    servers: [NetServer],
+    more: string,
+    log: [Fact],
+}
+
+component Sorter inherits Rectangle {
+    in property <string> label;
+    in property <int> sort;
+    in property <bool> left;
+    callback clicked;
+    accessible-role: button;
+    accessible-label: "Sort by " + label;
+    accessible-action-default => { clicked(); }
+    TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+    T {
+        x: 12px;
+        width: parent.width - 24px;
+        text: label + (sort < 0 ? " ↓" : sort > 0 ? " ↑" : "");
+        color: Look.dim;
+        horizontal-alignment: left ? TextHorizontalAlignment.left : TextHorizontalAlignment.right;
+    }
+}
+
+export component ConnectionsPage inherits VerticalLayout {
+    in property <[NetRow]> rows;
+    in property <string> say;
+    in property <Plot> graph;
+    in property <string> down;
+    in property <string> up;
+    in property <string> top;
+    in property <int> scope;
+    in property <int> sort-col;
+    in property <bool> sort-down;
+    // Whether download and upload are known apart, which takes administrator rights.
+    in property <bool> split;
+    in property <bool> admin;
+    in property <string> trouble;
+    in property <string> query;
+    in property <bool> narrow;
+    out property <length> plot-width: plot.width;
+    callback set-scope(int);
+    callback sort(int);
+    callback pick(string);
+    callback unlock;
+    callback hovering(bool);
+    property <string> hovered;
+    changed hovered => { hovering(hovered != ""); }
+    property <length> w-speed: 104px;
+    property <length> w-graph: root.narrow ? 0px : 144px;
+    property <length> w-total: 92px;
+    function dir(col: int) -> int { return sort-col != col ? 0 : sort-down ? -1 : 1; }
+
+    HorizontalLayout {
+        height: 56px;
+        padding: 12px;
+        spacing: 10px;
+        T { text: root.say; font-size: 15px; horizontal-stretch: 1; }
+        Segments { width: 212px; labels: ["Internet", "Local", "All"]; current: root.scope; picked(i) => { root.set-scope(i); } }
+    }
+    VerticalLayout {
+        vertical-stretch: 0;
+        padding-left: 12px;
+        padding-right: 12px;
+        padding-bottom: 12px;
+        spacing: 6px;
+        HorizontalLayout {
+            height: 18px;
+            spacing: 6px;
+            T { text: "↓ Download"; color: Look.accent-text; }
+            T { text: root.down; font-weight: 600; min-width: 80px; }
+            T { text: "↑ Upload"; color: Look.sending; }
+            T { text: root.up; font-weight: 600; }
+            T { text: "Top of chart: " + root.top; font-size: 12px; color: Look.dim; horizontal-stretch: 1; horizontal-alignment: right; }
+        }
+        plot := Graph { height: 84px; plot: root.graph; }
+        if !root.admin || root.trouble != "": Rectangle {
+            height: 48px;
+            background: #181721;
+            border-radius: 8px;
+            HorizontalLayout {
+                padding: 8px;
+                padding-left: 12px;
+                spacing: 12px;
+                VerticalLayout {
+                    alignment: center;
+                    horizontal-stretch: 1;
+                    Text {
+                        text: root.trouble != "" ? root.trouble : root.narrow ? "Administrator rights add upload, download and server names." : "Speeds are download and upload combined. As administrator, AuraScope can show them apart, per server, with server names.";
+                        font-size: 13px;
+                        color: #cbc7d6;
+                        wrap: word-wrap;
+                    }
+                }
+                if !root.admin: VerticalLayout { alignment: center; Btn { label: "Restart as administrator"; clicked => { root.unlock(); } } }
+            }
+        }
+    }
+    Rectangle {
+        height: 36px;
+        background: #0f0f15;
+        HorizontalLayout {
+            padding-right: 14px;
+            Sorter { horizontal-stretch: 1; min-width: 160px; left: true; label: "App"; sort: root.dir(0); clicked => { root.sort(0); } }
+            Sorter { width: root.w-speed; label: root.split ? "Download" : "Speed"; sort: root.dir(1); clicked => { root.sort(1); } }
+            if root.split: Sorter { width: root.w-speed; label: "Upload"; sort: root.dir(2); clicked => { root.sort(2); } }
+            if root.w-graph > 0px: T { width: root.w-graph; text: "Last 60 updates"; color: Look.dim; horizontal-alignment: center; }
+            Sorter { width: root.w-total; label: "Total"; sort: root.dir(3); clicked => { root.sort(3); } }
+        }
+        Rectangle { y: parent.height - 1px; height: 1px; background: #2a2835; }
+    }
+    Rectangle {
+        vertical-stretch: 1;
+        ListView {
+            for r in root.rows: Rectangle {
+                height: 50px;
+                background: r.selected ? Look.picked : ta.has-hover ? #15141d : transparent;
+                accessible-role: list-item;
+                accessible-label: r.name + ", " + r.status + ", " + r.down;
+                accessible-item-selected: r.selected;
+                accessible-action-default => { root.pick(r.key); }
+                ta := TouchArea {
+                    changed has-hover => {
+                        if (self.has-hover) { root.hovered = r.key; } else if (root.hovered == r.key) { root.hovered = ""; }
+                    }
+                    clicked => { root.pick(r.key); }
+                }
+                HorizontalLayout {
+                    padding-right: 14px;
+                    Rectangle {
+                        horizontal-stretch: 1;
+                        min-width: 160px;
+                        Tile { x: 12px; size: 24px; icon: r.icon; has-icon: r.has-icon; letter: r.letter; }
+                        T { x: 46px; y: 7px; width: parent.width - 52px; text: r.name; }
+                        T { x: 46px; y: 26px; width: parent.width - 52px; text: r.status; font-size: 12px; color: Look.tone(r.tone); }
+                    }
+                    Rectangle { width: root.w-speed; T { x: 0; width: parent.width - 12px; text: r.down; horizontal-alignment: right; } }
+                    if root.split: Rectangle { width: root.w-speed; T { x: 0; width: parent.width - 12px; text: r.up; horizontal-alignment: right; } }
+                    if root.w-graph > 0px: Rectangle { width: root.w-graph; QuietGraph { x: 12px; width: 120px; height: 30px; plot: r.graph; } }
+                    Rectangle { width: root.w-total; T { x: 0; width: parent.width - 12px; text: r.total; color: Look.dim; horizontal-alignment: right; } }
+                }
+                Rectangle { y: parent.height - 1px; height: 1px; background: #1b1a23; }
+            }
+        }
+        if root.rows.length == 0: T {
+            text: root.say == "" ? "Reading connections…" : root.query == "" ? "No app is connected here." : "No connected app matches “" + root.query + "”. Press Esc to clear.";
+            color: Look.dim;
+            horizontal-alignment: center;
+        }
+    }
+}
+
+export component ConnectionPanel inherits VerticalLayout {
+    in property <NetDetail> detail;
+    in property <bool> split;
+    callback close;
+    callback show-process;
+
+    HorizontalLayout {
+        padding: 14px;
+        spacing: 10px;
+        VerticalLayout { alignment: center; Tile { size: 34px; icon: detail.icon; has-icon: detail.has-icon; letter: detail.letter; } }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            T { text: detail.name; font-size: 15px; font-weight: 600; }
+            T { text: detail.status; font-size: 12px; color: Look.tone(detail.tone); }
+        }
+        Close { clicked => { root.close(); } }
+    }
+    Flickable {
+        vertical-stretch: 1;
+        content-width: self.width;
+        content-height: max(self.height, body.preferred-height);
+        body := VerticalLayout {
+            width: parent.width;
+            alignment: start;
+            padding-left: 14px;
+            padding-right: 14px;
+            padding-bottom: 14px;
+            spacing: 14px;
+            Graph { height: 72px; plot: detail.graph; }
+            HorizontalLayout {
+                spacing: 10px;
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    T { text: root.split ? "↓ Download" : "Speed now"; font-size: 12px; color: Look.accent-text; }
+                    T { text: detail.down; font-size: 16px; font-weight: 600; }
+                }
+                if root.split: VerticalLayout {
+                    horizontal-stretch: 1;
+                    T { text: "↑ Upload"; font-size: 12px; color: Look.sending; }
+                    T { text: detail.up; font-size: 16px; font-weight: 600; }
+                }
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    T { text: "Total"; font-size: 12px; color: Look.dim; }
+                    T { text: detail.total; font-size: 16px; font-weight: 600; }
+                }
+            }
+            if detail.since != "": T { text: detail.since; font-size: 12px; color: Look.dim; }
+            VerticalLayout {
+                T { text: "Talking to"; font-weight: 600; }
+                for s in detail.servers: VerticalLayout {
+                    padding-top: 8px;
+                    spacing: 1px;
+                    HorizontalLayout {
+                        spacing: 8px;
+                        T { text: s.host; horizontal-stretch: 1; }
+                    }
+                    Text { text: s.about; font-size: 12px; color: Look.dim; wrap: word-wrap; }
+                    if s.down != "" || s.up != "": HorizontalLayout {
+                        spacing: 14px;
+                        alignment: start;
+                        T { text: "↓ " + s.down; font-size: 12px; color: Look.accent-text; }
+                        T { text: "↑ " + s.up; font-size: 12px; color: Look.sending; }
+                    }
+                    Rectangle { height: 8px; Rectangle { y: 7px; height: 1px; background: Look.line; } }
+                }
+                if detail.more != "": T { text: detail.more; font-size: 12px; color: Look.dim; }
+            }
+            VerticalLayout {
+                spacing: 5px;
+                T { text: "Recent activity"; font-weight: 600; }
+                if detail.log.length == 0: T { text: "No traffic since AuraScope opened."; color: Look.dim; }
+                for l in detail.log: HorizontalLayout {
+                    spacing: 10px;
+                    T { text: l.key; horizontal-stretch: 1; }
+                    T { text: l.value; color: Look.dim; horizontal-stretch: 0; min-width: self.preferred-width; }
+                }
+            }
+        }
+    }
+    Rectangle { height: 1px; background: Look.line; }
+    HorizontalLayout { padding: 12px; Btn { horizontal-stretch: 1; label: "Show in Processes"; clicked => { root.show-process(); } } }
+}

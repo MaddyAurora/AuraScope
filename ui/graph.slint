@@ -1,0 +1,71 @@
+import { Look, T } from "look.slint";
+
+export struct Plot {
+    picture: image,
+    // The readings behind the picture, oldest first. `more` is a second line, if there is one.
+    values: [float],
+    more: [float],
+    // How to write a value, and which readings' times belong to it. See `Unit` and `Clock` in app.rs.
+    unit: int,
+    clock: int,
+}
+
+export global Read {
+    pure callback value(int, float, float, bool) -> string;
+    pure callback ago(int, int) -> string;
+}
+
+// Finds the reading under the mouse. It lies over a picture and has no mouse handling itself,
+// so that it also works inside things that can be clicked.
+export component Probe inherits Rectangle {
+    in property <Plot> plot;
+    in property <length> at;
+    in property <bool> over;
+    in property <bool> bubble: true;
+    property <int> n: plot.values.length;
+    // Sixty readings fill the width, and the newest is at the right edge.
+    property <int> i: round(at / max(1px, self.width) * 59) - (60 - n);
+    out property <bool> hit: over && n > 0 && i >= 0 && i < n;
+    out property <string> text: hit ? Read.value(plot.unit, plot.values[i], plot.more.length > i ? plot.more[i] : 0, plot.more.length > 0) : "";
+    out property <string> ago: hit ? Read.ago(plot.clock, n - 1 - i) : "";
+    property <length> x-at: (i + 60 - n) / 59 * self.width;
+    if root.hit: Rectangle { x: clamp(root.x-at, 0px, root.width - 1px); y: 0; width: 1px; height: parent.height; background: #ffffff70; }
+    if root.hit && root.bubble: Rectangle {
+        property <string> says: root.width < 150px || root.ago == "" ? root.text : root.text + "  ·  " + root.ago;
+        width: label.preferred-width + 12px;
+        height: 18px;
+        y: 3px;
+        x: root.x-at + 6px + self.width <= root.width ? root.x-at + 6px : max(0px, root.x-at - 6px - self.width);
+        border-radius: 4px;
+        background: #272534;
+        label := T { x: 6px; text: says; font-size: 11px; }
+    }
+}
+
+export component Frame inherits Rectangle {
+    background: Look.back;
+    border-width: 1px;
+    border-color: #2a2835;
+    border-radius: 5px;
+}
+
+// A graph inside something that handles the mouse itself.
+export component QuietGraph inherits Frame {
+    in property <Plot> plot;
+    in property <length> at;
+    in property <bool> over;
+    out property <bool> hit: probe.hit;
+    out property <string> text: probe.text;
+    out property <string> ago: probe.ago;
+    Image { x: 1px; y: 1px; width: parent.width - 2px; height: parent.height - 2px; source: root.plot.picture; image-fit: fill; }
+    probe := Probe { x: 1px; y: 1px; width: parent.width - 2px; height: parent.height - 2px; plot: root.plot; at: root.at - 1px; over: root.over; bubble: false; }
+}
+
+export component Graph inherits Frame {
+    in property <Plot> plot;
+    callback double-clicked;
+    @children
+    Image { x: 1px; y: 1px; width: parent.width - 2px; height: parent.height - 2px; source: root.plot.picture; image-fit: fill; }
+    ta := TouchArea { double-clicked => { root.double-clicked(); } }
+    Probe { x: 1px; y: 1px; width: parent.width - 2px; height: parent.height - 2px; plot: root.plot; at: ta.mouse-x - 1px; over: ta.has-hover; }
+}
