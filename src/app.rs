@@ -578,6 +578,7 @@ impl App {
             locked,
             suspended: ps.iter().all(|p| p.suspended),
             confirm: self.confirm,
+            can_restart: !locked && ps.iter().all(|p| p.exe.eq_ignore_ascii_case("explorer.exe")),
             cpu: pct(s.cpu),
             mem: mem(s.mem),
             vram: mem(s.vram),
@@ -874,6 +875,31 @@ impl App {
         self.confirm = false;
         let _ = self.tx.send(Cmd::Now);
     }
+
+    /// Only offered for Windows Explorer.
+    fn restart(&mut self) {
+        let Some(pick) = self.picked.clone() else { return };
+        if !self.main.get_detail().can_restart {
+            return;
+        }
+        let ps = self.members(&pick);
+        let name = lead(&ps).name.to_string();
+        let targets: Vec<Id> = ps.iter().map(|p| (p.pid, p.create)).collect();
+        self.confirm = false;
+        self.main.set_message(slint::format!("Restarting {name}…"));
+        std::thread::spawn(move || {
+            let msg = match sys::restart_explorer(&targets) {
+                Ok(()) => slint::format!("{name} restarted"),
+                Err(e) => slint::format!("{name} was not restarted. {e}"),
+            };
+            let _ = slint::invoke_from_event_loop(move || {
+                with(|a| {
+                    a.main.set_message(msg);
+                    let _ = a.tx.send(Cmd::Now);
+                })
+            });
+        });
+    }
 }
 
 /// Changes only the rows that differ, so unchanged parts of the window are not redrawn.
@@ -1105,6 +1131,7 @@ pub fn run() -> Result<(), slint::PlatformError> {
         let resume = a.main.get_detail().suspended;
         a.act(if resume { Action::Resume } else { Action::Suspend });
     }));
+    main.on_restart(|| with(|a| a.restart()));
     main.on_end_task(|| with(|a| {
         if a.main.get_detail().level > 0 && !a.confirm {
             a.confirm = true;

@@ -5,7 +5,7 @@ use std::mem::{size_of, zeroed};
 use std::net::IpAddr;
 use std::ptr::{null, null_mut};
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use crate::net::{self, Conn, Names, Trace};
 
@@ -1074,6 +1074,44 @@ pub fn act(pid: u32, create: i64, what: Action) -> Result<(), String> {
         CloseHandle(h);
         if ok { Ok(()) } else if started != create { Err("It has already closed.".into()) } else { Err("Windows refused.".into()) }
     }
+}
+
+/// The process that shows the taskbar, or 0.
+fn taskbar_owner() -> u32 {
+    let mut pid = 0;
+    unsafe { GetWindowThreadProcessId(FindWindowW(wide("Shell_TrayWnd").as_ptr(), null()), &mut pid) };
+    pid
+}
+
+/// Ends these Explorer processes and makes sure the taskbar comes back. Waits for it, so not for the interface thread.
+pub fn restart_explorer(targets: &[(u32, i64)]) -> Result<(), String> {
+    let shell = taskbar_owner();
+    for (pid, create) in targets {
+        match act(*pid, *create, Action::End) {
+            Err(e) if *pid == shell || targets.len() == 1 => return Err(e),
+            _ => {}
+        }
+    }
+    let back = |seconds| {
+        let end = Instant::now() + Duration::from_secs(seconds);
+        loop {
+            let pid = taskbar_owner();
+            if pid != 0 && targets.iter().all(|t| t.0 != pid) {
+                return true;
+            }
+            if Instant::now() > end {
+                return false;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    };
+    // Windows often starts it again by itself. A second start would only open a folder window.
+    if back(3) {
+        return Ok(());
+    }
+    let windows = std::env::var("SystemRoot").unwrap_or_else(|_| "C:\\Windows".into());
+    std::process::Command::new(format!("{windows}\\explorer.exe")).current_dir(&windows).spawn().map_err(|e| e.to_string())?;
+    if back(10) { Ok(()) } else { Err("The taskbar has not come back yet.".into()) }
 }
 
 #[cfg(test)]

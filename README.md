@@ -27,7 +27,7 @@ Hidden in the tray, AuraScope uses under 0.02% of the processor.
 - **Heat colors** mark what uses the most.
 - **Is it safe to close?** The details panel says so in plain words, and locks the processes that Windows needs.
 - **Graphs per process** for CPU, memory and VRAM. The VRAM graph appears above 10 MiB.
-- **End, suspend and resume.** Click "Location" to show the file in its folder, or the path to copy it.
+- **End, suspend and resume.** Windows Explorer can also be restarted, which brings the taskbar and desktop back by itself. Click "Location" to show the file in its folder, or the path to copy it.
 
 ## Performance
 

@@ -139,6 +139,7 @@ export component MainWindow inherits Window {
     callback close-detail;
     callback end-task;
     callback suspend;
+    callback restart;
     callback next-interval;
     callback pause;
     callback compact(int);
@@ -537,9 +538,13 @@ export component MainWindow inherits Window {
                     HorizontalLayout {
                         padding: 12px;
                         spacing: 8px;
-                        Btn { horizontal-stretch: 1; label: root.detail.suspended ? "Resume" : "Suspend"; enabled: !root.detail.locked; clicked => { root.suspend(); } }
+                        // Three buttons must also fit the narrow panel.
+                        property <length> room: root.detail.can-restart ? 10px : 24px;
+                        Btn { horizontal-stretch: 1; room: parent.room; label: root.detail.suspended ? "Resume" : "Suspend"; enabled: !root.detail.locked; clicked => { root.suspend(); } }
+                        if root.detail.can-restart: Btn { horizontal-stretch: 1; room: parent.room; label: "Restart"; clicked => { root.restart(); } }
                         Btn {
                             horizontal-stretch: 1;
+                            room: parent.room;
                             label: root.detail.confirm ? "End anyway" : "End task";
                             enabled: !root.detail.locked;
                             fill: root.detail.locked ? Look.raised : #7f1d2d;

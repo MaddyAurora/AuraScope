@@ -43,6 +43,7 @@ export struct Detail {
     locked: bool,
     suspended: bool,
     confirm: bool,
+    can-restart: bool,
     cpu: string,
     mem: string,
     vram: string,
@@ -59,9 +60,11 @@ export component Btn inherits Rectangle {
     in property <bool> enabled: true;
     in property <color> fill: Look.raised;
     in property <color> outline: Look.edge;
+    // The least space beside the label, both sides together.
+    in property <length> room: 24px;
     callback clicked;
     height: 32px;
-    min-width: txt.preferred-width + 24px;
+    min-width: txt.preferred-width + room;
     border-radius: 7px;
     border-width: 1px;
     border-color: fs.has-focus ? Look.accent : outline;
