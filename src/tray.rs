@@ -1,4 +1,5 @@
-//! The icon next to the clock: two small meters, processor and graphics, with a menu. Its hidden window is also
+//! The icon next to the clock: two small meters, processor and graphics, with a menu. The frame
+//! around them warns of a busy drive. Its hidden window is also
 //! how a second start of AuraScope finds the first one.
 use std::cell::RefCell;
 use std::ptr::{null, null_mut};
@@ -33,6 +34,17 @@ pub struct Entry {
     pub checked: bool,
 }
 
+/// The colour of the frame: how fast the busiest drive is.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Frame {
+    /// Purple.
+    Calm,
+    /// Yellow.
+    Busy,
+    /// Red.
+    Heavy,
+}
+
 /// A line between menu items.
 pub const LINE: Entry = Entry { id: 0, label: "", checked: false };
 
@@ -41,6 +53,7 @@ struct Tray {
     icon: HICON,
     /// What the icon and the text show now.
     fill: [i32; 2],
+    frame: Frame,
     tip: String,
     shown: bool,
     taskbar_made: u32,
@@ -84,8 +97,8 @@ pub fn start(on: fn(Event), menu: fn() -> Vec<Entry>) {
         for m in [OPEN, taskbar_made] {
             ChangeWindowMessageFilterEx(hwnd, m, MSGFLT_ALLOW, null_mut());
         }
-        TRAY.set(Some(Tray { hwnd, icon: null_mut(), fill: [-1; 2], tip: "AuraScope".into(), shown: false, taskbar_made, on, menu }));
-        update([0.0; 2], "AuraScope");
+        TRAY.set(Some(Tray { hwnd, icon: null_mut(), fill: [-1; 2], frame: Frame::Calm, tip: "AuraScope".into(), shown: false, taskbar_made, on, menu }));
+        update([0.0; 2], Frame::Calm, "AuraScope");
     }
 }
 
@@ -105,18 +118,18 @@ pub fn shown() -> bool {
 }
 
 /// `loads` are the processor's and the graphics card's, in percent.
-pub fn update(loads: [f32; 2], tip: &str) {
+pub fn update(loads: [f32; 2], frame: Frame, tip: &str) {
     TRAY.with_borrow_mut(|t| {
         let Some(t) = t else { return };
         let size = unsafe { GetSystemMetrics(SM_CXSMICON) }.clamp(16, 64);
         let fill = loads.map(|v| fill(v, size));
-        if t.shown && fill == t.fill && tip == t.tip {
+        if t.shown && fill == t.fill && frame == t.frame && tip == t.tip {
             return;
         }
         let old = t.icon;
-        if fill != t.fill || old.is_null() {
-            t.icon = icon(size, fill);
-            t.fill = fill;
+        if fill != t.fill || frame != t.frame || old.is_null() {
+            t.icon = icon(size, fill, frame);
+            (t.fill, t.frame) = (fill, frame);
         }
         t.tip = tip.into();
         show(t);
@@ -174,10 +187,15 @@ fn fill(load: f32, size: i32) -> i32 {
 
 /// Blue, green, red and alpha for each point: a rounded box with two meters that
 /// fill from below, the processor's on the left and the graphics card's on the right.
-fn face(size: i32, fill: [i32; 2]) -> Vec<u8> {
+fn face(size: i32, fill: [i32; 2], frame: Frame) -> Vec<u8> {
     let (edge, gap, round) = (size / 16, size / 16 + size / 8, size as f32 / 4.5);
     // The space between the meters is the same width on either side of the middle.
     let (left, right) = (size / 2 - size / 16, (size + 1) / 2 + size / 16);
+    let outline = match frame {
+        Frame::Calm => [246, 92, 139],
+        Frame::Busy => [21, 204, 250],
+        Frame::Heavy => [68, 68, 239],
+    };
     let mut out = Vec::with_capacity((size * size * 4) as usize);
     for y in 0..size {
         for x in 0..size {
@@ -188,7 +206,7 @@ fn face(size: i32, fill: [i32; 2]) -> Vec<u8> {
             let cover = (0.5 - out_by).clamp(0.0, 1.0);
             let meter = if (gap..left).contains(&x) { Some(0) } else if (right..size - gap).contains(&x) { Some(1) } else { None };
             let lit = meter.filter(|m| (size - gap - fill[*m]..size - gap).contains(&y));
-            let c = if let Some(m) = lit { [[250, 139, 167], [249, 232, 103]][m] } else if out_by > -(edge as f32) - 0.5 { [246, 92, 139] } else { [33, 20, 24] };
+            let c = if let Some(m) = lit { [[250, 139, 167], [249, 232, 103]][m] } else if out_by > -(edge as f32) - 0.5 { outline } else { [33, 20, 24] };
             out.extend(c.map(|v: u8| (v as f32 * cover) as u8));
             out.push((255.0 * cover) as u8);
         }
@@ -196,7 +214,7 @@ fn face(size: i32, fill: [i32; 2]) -> Vec<u8> {
     out
 }
 
-fn icon(size: i32, fill: [i32; 2]) -> HICON {
+fn icon(size: i32, fill: [i32; 2], frame: Frame) -> HICON {
     unsafe {
         let mut bi: BITMAPINFO = std::mem::zeroed();
         bi.bmiHeader = BITMAPINFOHEADER { biSize: size_of::<BITMAPINFOHEADER>() as u32, biWidth: size, biHeight: -size, biPlanes: 1, biBitCount: 32, ..std::mem::zeroed() };
@@ -205,7 +223,7 @@ fn icon(size: i32, fill: [i32; 2]) -> HICON {
         if color.is_null() {
             return null_mut();
         }
-        let px = face(size, fill);
+        let px = face(size, fill, frame);
         std::ptr::copy_nonoverlapping(px.as_ptr(), bits.cast(), px.len());
         let blank = vec![0u8; (size * size) as usize];
         let mask = CreateBitmap(size, size, 1, 1, blank.as_ptr().cast());
@@ -280,10 +298,17 @@ mod tests {
     fn meter_rises_with_load() {
         assert_eq!((fill(0.0, 16), fill(50.0, 16), fill(100.0, 16), fill(500.0, 16)), (1, 5, 10, 10));
         // Each meter is four points wide, and they do not affect each other.
-        let lit = |f: [i32; 2]| [167, 103].map(|red| face(16, f).chunks(4).filter(|p| p[2] == red).count());
+        let lit = |f: [i32; 2]| [167, 103].map(|red| face(16, f, Frame::Calm).chunks(4).filter(|p| p[2] == red).count());
         assert_eq!((lit([1, 10]), lit([10, 1])), ([4, 40], [40, 4]));
-        let f = face(32, [5, 9]);
+        let f = face(32, [5, 9], Frame::Calm);
         assert_eq!((f.len(), f[3]), (32 * 32 * 4, 0), "corners are clear");
+    }
+
+    #[test]
+    fn frame_changes_colour() {
+        // The middle of the top edge, as blue, green, red and alpha.
+        let top = |f| face(16, [1, 1], f)[8 * 4..9 * 4].to_vec();
+        assert_eq!([Frame::Calm, Frame::Busy, Frame::Heavy].map(top), [[246, 92, 139, 255], [21, 204, 250, 255], [68, 68, 239, 255]]);
     }
 
     /// Writes the icon at several sizes, to look at. Run with `--ignored`.
@@ -292,7 +317,7 @@ mod tests {
     fn print_faces() {
         for size in [16, 20, 24, 32] {
             for (i, l) in [[0.0, 0.0], [15.0, 3.0], [40.0, 75.0], [90.0, 20.0], [100.0, 100.0]].iter().enumerate() {
-                std::fs::write(format!("{}/face_{size}_{i}.raw", std::env::var("FACES").unwrap()), face(size, l.map(|v| fill(v, size)))).unwrap();
+                std::fs::write(format!("{}/face_{size}_{i}.raw", std::env::var("FACES").unwrap()), face(size, l.map(|v| fill(v, size)), [Frame::Calm, Frame::Busy, Frame::Heavy][i % 3])).unwrap();
             }
         }
     }

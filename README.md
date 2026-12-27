@@ -73,6 +73,7 @@ Hidden in the tray, AuraScope uses under 0.02% of the processor.
 ## In the tray
 
 - **Two meters in one icon:** CPU on the left in purple, GPU on the right in cyan. Point at it for the figures, click it to open AuraScope, or right-click it for a menu.
+- **The frame shows disk activity:** purple normally, yellow when any one drive moves more than 10 MB/s, red above 50 MB/s. Reads and writes count together.
 - **The close button hides AuraScope in the tray.** Turn that off on the Startup page or in the menu.
 - **Open at sign-in** is optional and off until you turn it on.
 - **One copy:** starting AuraScope again brings the open one forward.
