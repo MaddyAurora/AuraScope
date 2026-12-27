@@ -26,7 +26,10 @@ export struct Row {
     selected: bool,
 }
 export struct Part { name: string, value: string, graph: Plot }
-export struct Meter { label: string, sub: string, value: string, fill: float, graph: Plot, open: bool, cols: int, parts: [Part] }
+// The list in compact mode shows two lines: lead with lead-value, and sub with sub-value.
+// "even" gives both lines the same weight. Over the graph, the figures come from "first" and
+// "second" if there are any: the readings of each card, or of down and up, which get arrows.
+export struct Meter { label: string, value: string, lead: string, lead-value: string, sub: string, sub-value: string, even: bool, first: [float], second: [float], arrows: bool, fill: float, graph: Plot, open: bool, cols: int, parts: [Part] }
 export struct Fact { key: string, value: string }
 export struct Detail {
     name: string,

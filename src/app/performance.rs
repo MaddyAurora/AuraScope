@@ -175,7 +175,7 @@ impl App {
                 p.users_title = "Reading and writing most, network included".into();
                 let one = |t: &Totals, i: usize| t.disk_use.get(i).copied().unwrap_or_default();
                 // One scale for all drives, so they can be compared.
-                let peak = ceiling(&hist(&|t| t.disk.iter().copied().fold(0.0, f64::max)), 5.0 * MIB as f32);
+                let peak = ceiling(&hist(&|t| t.disk_use.iter().map(|d| d.read.max(d.write)).fold(0.0, f64::max)), 5.0 * MIB as f32);
                 let parts = self
                     .disks
                     .iter()
@@ -186,7 +186,9 @@ impl App {
                         if d.total > 0.0 {
                             sub += &format!(", {} free", room(d.free));
                         }
-                        let mut p = part(self.drive_name(d), bytes(now.read + now.write), sub.into(), small(&hist(&|t| one(t, i).read + one(t, i).write), peak));
+                        let (read, write) = (hist(&|t| one(t, i).read), hist(&|t| one(t, i).write));
+                        let graph = plot(&[(&write, graph::SENDING), (&read, graph::ACCENT)], peak, (part_w, 50.0), self.scale(), unit, Clock::Pc);
+                        let mut p = part(self.drive_name(d), bytes(now.read + now.write), sub.into(), graph);
                         p.note = if d.model.is_empty() { d.media.into() } else { d.model.as_str().into() };
                         p
                     })

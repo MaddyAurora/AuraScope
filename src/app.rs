@@ -168,7 +168,15 @@ fn bits(v: f64) -> SharedString {
 }
 
 fn gpu_text(load: f32, vram: f64) -> SharedString {
-    if vram > VRAM_SHOWN { slint::format!("{} / {}", if load < 0.05 { "0%".into() } else { pct(load) }, mem(vram)) } else { pct(load) }
+    match gpu_parts(load, vram) {
+        (load, vram) if vram.is_empty() => load,
+        (load, vram) => slint::format!("{load} / {vram}"),
+    }
+}
+
+/// Load and VRAM, which is empty when there is too little of it to show.
+fn gpu_parts(load: f32, vram: f64) -> (SharedString, SharedString) {
+    if vram > VRAM_SHOWN { (if load < 0.05 { "0%".into() } else { pct(load) }, mem(vram)) } else { (pct(load), "".into()) }
 }
 
 fn letter(s: &str) -> SharedString {
@@ -254,17 +262,24 @@ fn renew<T: Clone + PartialEq + 'static>(old: ModelRc<T>, new: Vec<T>) -> ModelR
     out
 }
 
-/// The order after a click on heading `c`: names and PIDs start low, figures start high. GPU and
-/// VRAM share a heading, so clicking it goes through both orders of GPU and then of VRAM.
-fn next_sort(sort: i32, down: bool, c: i32) -> (i32, bool) {
-    const GPU: i32 = 4;
-    const VRAM: i32 = 5;
-    match (sort, down) {
-        (GPU, false) if c == GPU => (VRAM, true),
-        (VRAM, true) if c == GPU => (VRAM, false),
-        _ if sort == c => (c, !down),
-        _ => (c, c > 1),
+/// The drive that moves the most right now. The first one when all are at rest.
+fn top_drive(disk: &[f64]) -> Option<(usize, f64)> {
+    disk.iter().copied().enumerate().reduce(|a, b| if b.1 > a.1 { b } else { a })
+}
+
+/// "C:/" for a drive, or "C:/ +2" when it holds more letters than fit.
+fn drive_letters(d: &Disk) -> SharedString {
+    let mut all = d.letters.split(' ').filter(|l| l.ends_with(':'));
+    match (all.next(), all.count()) {
+        (None, _) => slint::format!("Disk {}", d.index),
+        (Some(l), 0) => slint::format!("{l}/"),
+        (Some(l), n) => slint::format!("{l}/ +{n}"),
     }
+}
+
+/// The order after a click on heading `c`: names and PIDs start low, figures start high.
+fn next_sort(sort: i32, down: bool, c: i32) -> (i32, bool) {
+    if sort == c { (c, !down) } else { (c, c > 1) }
 }
 
 fn push<T>(q: &mut VecDeque<T>, v: T) {
@@ -599,9 +614,35 @@ impl App {
             Meter { label: "GPU".into(), sub: some(self.gpus.len(), "card", "cards"), value: pct(busiest(t) as f32), fill: busiest(t) as f32 / 100.0, graph: draw(&hist(&busiest), 100.0, Unit::Percent), ..Default::default() },
             Meter { label: "VRAM".into(), sub: slint::format!("{} of {}", mem(vram(t)), mem(vram_all)), value: mem(vram(t)), fill: (vram(t) / vram_all.max(1.0)) as f32, graph: draw(&hist(&vram), vram_all as f32, Unit::Memory), ..Default::default() },
             Meter { label: "Disk".into(), sub: some(t.disk.len(), "drive", "drives"), value: bytes(disk(t)), fill: (disk(t) as f32 / peak(&disk, 20.0 * MIB)).min(1.0), graph: draw(&hist(&disk), peak(&disk, 5.0 * MIB), Unit::Disk), ..Default::default() },
-            Meter { label: "Network".into(), sub: "Physical adapters".into(), value: bits(net(t)), fill: (net(t) as f32 / peak(&net, 1_250_000.0)).min(1.0), graph: draw(&hist(&net), peak(&net, 125_000.0), Unit::Network), ..Default::default() },
+            Meter { label: "Network".into(), value: bits(net(t)), fill: (net(t) as f32 / peak(&net, 1_250_000.0)).min(1.0), graph: draw(&hist(&net), peak(&net, 125_000.0), Unit::Network), ..Default::default() },
         ];
-        if !self.compact || self.open < 0 {
+        if !self.compact {
+            return out;
+        }
+        for m in &mut out {
+            (m.lead, m.lead_value) = (m.label.clone(), m.value.clone());
+        }
+        let each = |f: &dyn Fn(&Totals) -> f64| ModelRc::new(VecModel::from(hist(f)));
+        let card = |t: &Totals, i: usize| t.gpu.get(i).copied().unwrap_or_default();
+        // Two cards get a line each.
+        if let ([a, b], [x, y]) = (&self.gpus[..], &t.gpu[..]) {
+            let m = &mut out[2];
+            (m.lead, m.lead_value, m.sub, m.sub_value, m.even) = ("GPU 0".into(), pct(x.0), "GPU 1".into(), pct(y.0), true);
+            (m.first, m.second) = (each(&|t| card(t, 0).0 as f64), each(&|t| card(t, 1).0 as f64));
+            let of = |used: f64, all: f64| slint::format!("{} of {}", mem(used), mem(all));
+            let m = &mut out[3];
+            (m.lead, m.lead_value, m.sub, m.even) = (of(x.1, a.vram), "".into(), of(y.1, b.vram), true);
+            (m.first, m.second) = (each(&|t| card(t, 0).1), each(&|t| card(t, 1).1));
+        }
+        if let Some((i, v)) = top_drive(&t.disk) {
+            if let Some(d) = self.disks.get(i) {
+                out[4].sub_value = slint::format!("{} {}", drive_letters(d), bytes(v));
+            }
+        }
+        let m = &mut out[5];
+        (m.lead_value, m.sub_value, m.even) = (slint::format!("↓ {}", bits(t.down)), slint::format!("↑ {}", bits(t.up)), true);
+        (m.first, m.second, m.arrows) = (each(&|t| t.down), each(&|t| t.up), true);
+        if self.open < 0 {
             return out;
         }
         let part = |name: SharedString, value: SharedString, graph: Plot| Part { name, value, graph };
@@ -705,12 +746,14 @@ impl App {
         sync(&self.rows, rows);
         if let Some(t) = self.totals.back() {
             let gpu = t.gpu.iter().map(|g| g.0).fold(0.0, f32::max);
+            let (load, vram) = gpu_parts(gpu, t.gpu.iter().map(|g| g.1).sum());
             let totals: Vec<SharedString> = vec![
                 pct(avg(&t.cpu)),
                 pct((t.mem_used / t.mem_total * 100.0) as f32),
-                gpu_text(gpu, t.gpu.iter().map(|g| g.1).sum()),
+                load,
                 bytes(self.procs.iter().map(|p| p.io).sum()),
                 bits(t.down + t.up),
+                vram,
             ];
             sync_model(&self.main.get_totals(), totals, |m| self.main.set_totals(m));
         }
@@ -749,6 +792,13 @@ impl App {
                 });
             }, || {
                 let _ = slint::invoke_from_event_loop(|| enter_compact(-1));
+            }, || {
+                // Takes the keyboard from the search box, so that Space pauses again.
+                let _ = slint::invoke_from_event_loop(|| {
+                    if let Some(main) = windows().and_then(|w| w.0.upgrade()) {
+                        main.invoke_rest();
+                    }
+                });
             });
         } else {
             frame::add_edges(h);
@@ -969,6 +1019,7 @@ fn enter_compact(open: i32) {
         let at = main.window().position();
         let _ = mini.show();
         let _ = main.hide();
+        mini.invoke_rest();
         mini.window().set_position(slint::PhysicalPosition::new(at.x + 40, at.y + 40));
         reshape(|_| {});
         // The window's handle may be new.
@@ -986,6 +1037,7 @@ fn leave_compact() {
     if let Some((main, mini)) = windows().and_then(|(a, b)| Some((a.upgrade()?, b.upgrade()?))) {
         let _ = main.show();
         let _ = mini.hide();
+        main.invoke_rest();
         with(App::dress);
     }
 }
@@ -1067,6 +1119,7 @@ pub fn run() -> Result<(), slint::PlatformError> {
         let _ = a.tx.send(Cmd::Every(Duration::from_millis(SPEEDS[a.speed].0)));
     }));
     main.on_pause(|| with(App::toggle_pause));
+    mini.on_pause(|| with(App::toggle_pause));
     main.on_set_sign_in(|on| with(|a| a.set_sign_in(on)));
     main.on_set_keep(|on| with(|a| a.set_keep(on)));
     main.set_keep_in_tray(background::keeps_in_tray());
@@ -1233,10 +1286,15 @@ mod tests {
     }
 
     #[test]
-    fn one_heading_sorts_gpu_and_vram() {
-        let mut at = (2, true);
-        let seen: Vec<_> = (0..5).map(|_| { at = next_sort(at.0, at.1, 4); at }).collect();
-        assert_eq!(seen, [(4, true), (4, false), (5, true), (5, false), (4, true)]);
+    fn finds_the_busiest_drive() {
+        assert_eq!([top_drive(&[]), top_drive(&[0.0, 0.0]), top_drive(&[1.0, 5.0, 2.0])], [None, Some((0, 0.0)), Some((1, 5.0))]);
+        let named = |letters: &str| drive_letters(&Disk { index: 3, letters: letters.into(), media: "", model: String::new(), total: 0.0, free: 0.0 });
+        assert_eq!([named("C:"), named("C: D: E:"), named("")], ["C:/", "C:/ +2", "Disk 3"]);
+    }
+
+    #[test]
+    fn headings_sort() {
+        assert_eq!([next_sort(2, true, 4), next_sort(4, true, 4), next_sort(4, false, 5), next_sort(5, true, 5), next_sort(5, false, 4)], [(4, true), (4, false), (5, true), (5, false), (4, true)]);
         assert_eq!([next_sort(5, true, 3), next_sort(3, true, 3), next_sort(3, true, 0)], [(3, true), (3, false), (0, false)]);
     }
 

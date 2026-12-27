@@ -96,9 +96,12 @@ unsafe extern "system" fn edge_proc(h: HWND, msg: u32, w: WPARAM, l: LPARAM, _: 
 
 /// What a double-click on the app's name does.
 static NAME_PRESSED: OnceLock<fn()> = OnceLock::new();
+/// What a click anywhere but in the search box or on the buttons beside it does as well.
+static CLICKED_AWAY: OnceLock<fn()> = OnceLock::new();
 
 /// Called on the interface thread. `changed` gets (maximized, pointer is on the maximize button).
-pub fn take_over(hwnd: isize, changed: fn(bool, bool), name_pressed: fn()) {
+pub fn take_over(hwnd: isize, changed: fn(bool, bool), name_pressed: fn(), clicked_away: fn()) {
+    let _ = CLICKED_AWAY.set(clicked_away);
     let _ = NAME_PRESSED.set(name_pressed);
     unsafe {
         SetWindowSubclass(hwnd as _, Some(proc), 1, changed as usize);
@@ -114,6 +117,12 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, w: WPARAM, l: LPARAM, _: usize
             changed(IsZoomed(h) != 0, on);
         }
     };
+    let below_bar = || (l >> 16) as i16 as i32 >= BAR * GetDpiForWindow(h) as i32 / 96;
+    if (msg == WM_LBUTTONDOWN && below_bar()) || (msg == WM_NCLBUTTONDOWN && w == HTCAPTION as usize) {
+        if let Some(f) = CLICKED_AWAY.get() {
+            f();
+        }
+    }
     match msg {
         WM_NCCALCSIZE if w != 0 => {
             let r = &mut (*(l as *mut NCCALCSIZE_PARAMS)).rgrc[0];

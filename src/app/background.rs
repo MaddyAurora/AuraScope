@@ -163,6 +163,7 @@ impl App {
     pub(super) fn toggle_pause(&mut self) {
         self.paused = !self.paused;
         self.main.set_paused(self.paused);
+        self.mini.set_paused(self.paused);
         let _ = self.tx.send(Cmd::Pause(self.paused));
         self.show_tray();
     }

@@ -22,7 +22,8 @@ Hidden in the tray, AuraScope uses under 0.02% of the processor.
 ![The Processes page with Microsoft Edge selected](docs/processes.png)
 
 - **Three views:** grouped by app, as a tree, or flat. Search by name or PID.
-- **Sort by any column.** GPU and VRAM share a heading: click it again to go from one to the other.
+- **Sort by any column.** GPU and VRAM share a heading: click its left part for GPU and its right part for VRAM.
+- **Space pauses the updates** and resumes them, on every page and in compact mode, except while you type in the search box.
 - **Heat colors** mark what uses the most.
 - **Is it safe to close?** The details panel says so in plain words, and locks the processes that Windows needs.
 - **Graphs per process** for CPU, memory and VRAM. The VRAM graph appears above 10 MiB.
